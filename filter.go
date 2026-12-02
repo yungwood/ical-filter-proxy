@@ -59,6 +59,7 @@ func (filter Filter) matchesEvent(event ics.VEvent, calendarName string) bool {
 	}
 
 	stringMatches := []eventStringMatch{
+		{property: ics.ComponentPropertyUniqueId, name: "uid", rule: filter.Match.UID},
 		{property: ics.ComponentPropertySummary, name: "summary", rule: filter.Match.Summary},
 		{property: ics.ComponentPropertyDescription, name: "description", rule: filter.Match.Description},
 		{property: ics.ComponentPropertyLocation, name: "location", rule: filter.Match.Location},
@@ -91,6 +92,7 @@ func (filter Filter) transformEvent(event *ics.VEvent) {
 
 // EventMatchRulesConfig contains YAML-backed match rules for VEvent properties.
 type EventMatchRulesConfig struct {
+	UID         StringMatchRuleConfig `yaml:"uid"`
 	Summary     StringMatchRuleConfig `yaml:"summary"`
 	Description StringMatchRuleConfig `yaml:"description"`
 	Location    StringMatchRuleConfig `yaml:"location"`
@@ -100,6 +102,7 @@ type EventMatchRulesConfig struct {
 // EventMatchRules contains runtime-ready match rules for VEvent
 // properties.
 type EventMatchRules struct {
+	UID         StringMatchRule
 	Summary     StringMatchRule
 	Description StringMatchRule
 	Location    StringMatchRule
@@ -107,6 +110,10 @@ type EventMatchRules struct {
 }
 
 func (rules EventMatchRulesConfig) compile() (EventMatchRules, error) {
+	uid, err := rules.UID.compile()
+	if err != nil {
+		return EventMatchRules{}, fmt.Errorf("uid: %w", err)
+	}
 	summary, err := rules.Summary.compile()
 	if err != nil {
 		return EventMatchRules{}, fmt.Errorf("summary: %w", err)
@@ -125,6 +132,7 @@ func (rules EventMatchRulesConfig) compile() (EventMatchRules, error) {
 	}
 
 	return EventMatchRules{
+		UID:         uid,
 		Summary:     summary,
 		Description: description,
 		Location:    location,

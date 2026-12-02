@@ -10,6 +10,7 @@ The supported event properties are:
 
 | Property | Description |
 | --- | --- |
+| `uid` | Event identifier. |
 | `summary` | Event title. |
 | `description` | Event description/body. |
 | `location` | Event location. |
@@ -38,6 +39,16 @@ filters:
         prefix: "Canceled: "
       description:
         contains: "on-call"
+```
+
+To remove events with UIDs from a particular source:
+
+```yaml
+filters:
+  - remove: true
+    match:
+      uid:
+        suffix: "@example.com"
 ```
 
 :::warning

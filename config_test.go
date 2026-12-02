@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -252,6 +253,7 @@ func TestConfigCompile(t *testing.T) {
 				TokenFile:   "/run/secrets/token",
 				UserAgent:   "custom-calendar-client/1.0",
 				FeedURL:     "https://example.com/feed.ics",
+				CacheTTL:    "5m",
 				FeedURLFile: "/run/secrets/feed-url",
 				Filters: []FilterConfig{
 					{
@@ -293,8 +295,21 @@ func TestConfigCompile(t *testing.T) {
 	if calendar.FeedURL != "https://example.com/feed.ics" {
 		t.Fatalf("FeedURL = %q, want https://example.com/feed.ics", calendar.FeedURL)
 	}
+	if calendar.CacheTTL != 5*time.Minute {
+		t.Fatalf("CacheTTL = %v, want 5m", calendar.CacheTTL)
+	}
 	if len(calendar.Filters) != 1 {
 		t.Fatalf("len(Filters) = %d, want 1", len(calendar.Filters))
+	}
+}
+
+func TestConfigCompileRejectsInvalidCacheTTL(t *testing.T) {
+	for _, ttl := range []string{"invalid", "0s", "-1m"} {
+		config := Config{Calendars: []CalendarConfig{{Name: "public", CacheTTL: ttl}}}
+		_, err := config.Compile()
+		if err == nil || !strings.Contains(err.Error(), `calendar "public": cache_ttl`) {
+			t.Fatalf("Compile() with cache_ttl %q: error = %v", ttl, err)
+		}
 	}
 }
 
@@ -323,6 +338,17 @@ func TestConfigCompileRejectsInvalidRegex(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), `calendar "public" filter 0`) || !strings.Contains(err.Error(), `summary: invalid regex`) {
 		t.Fatalf("Compile() error = %q, want calendar/filter/property context", err)
+	}
+}
+
+func TestConfigCompileRejectsInvalidUIDRegex(t *testing.T) {
+	config := Config{Calendars: []CalendarConfig{{
+		Name: "public", Public: true, FeedURL: "https://example.com/feed.ics",
+		Filters: []FilterConfig{{Match: EventMatchRulesConfig{UID: StringMatchRuleConfig{RegexMatch: "["}}}},
+	}}}
+	_, err := config.Compile()
+	if err == nil || !strings.Contains(err.Error(), `uid: invalid regex`) {
+		t.Fatalf("Compile() error = %v, want uid regex error", err)
 	}
 }
 
