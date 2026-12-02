@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
+	"time"
 
 	ics "github.com/arran4/golang-ical"
 )
@@ -22,6 +24,7 @@ type CalendarConfig struct {
 	UserAgent   string         `yaml:"user_agent"`
 	FeedURL     string         `yaml:"feed_url"`
 	FeedURLFile string         `yaml:"feed_url_file"`
+	CacheTTL    string         `yaml:"cache_ttl"`
 	Filters     []FilterConfig `yaml:"filters"`
 }
 
@@ -39,7 +42,16 @@ type Calendar struct {
 	Token       string
 	UserAgent   string
 	FeedURL     string
+	CacheTTL    time.Duration
 	Filters     []Filter
+	cache       *calendarCache
+	metrics     *prometheusMetrics
+}
+
+type calendarCache struct {
+	mu      sync.Mutex
+	feed    []byte
+	expires time.Time
 }
 
 // Compile converts validated YAML config into runtime state used by the HTTP
@@ -48,6 +60,14 @@ type Calendar struct {
 func (config Config) Compile() (RuntimeConfig, error) {
 	calendars := make([]Calendar, 0, len(config.Calendars))
 	for _, calendarConfig := range config.Calendars {
+		var cacheTTL time.Duration
+		if calendarConfig.CacheTTL != "" {
+			var err error
+			cacheTTL, err = time.ParseDuration(calendarConfig.CacheTTL)
+			if err != nil || cacheTTL <= 0 {
+				return RuntimeConfig{}, fmt.Errorf("calendar %q: cache_ttl must be a positive duration", calendarConfig.Name)
+			}
+		}
 		filters := make([]Filter, 0, len(calendarConfig.Filters))
 		for filterIndex, filter := range calendarConfig.Filters {
 			compiledFilter, err := filter.compile()
@@ -57,15 +77,20 @@ func (config Config) Compile() (RuntimeConfig, error) {
 			filters = append(filters, compiledFilter)
 		}
 
-		calendars = append(calendars, Calendar{
+		calendar := Calendar{
 			Name:        calendarConfig.Name,
 			PublishName: calendarConfig.PublishName,
 			Public:      calendarConfig.Public,
 			Token:       calendarConfig.Token,
 			UserAgent:   calendarConfig.UserAgent,
 			FeedURL:     calendarConfig.FeedURL,
+			CacheTTL:    cacheTTL,
 			Filters:     filters,
-		})
+		}
+		if cacheTTL > 0 {
+			calendar.cache = &calendarCache{}
+		}
+		calendars = append(calendars, calendar)
 	}
 
 	return RuntimeConfig{Calendars: calendars}, nil
@@ -73,6 +98,30 @@ func (config Config) Compile() (RuntimeConfig, error) {
 
 // Downloads iCal feed from the URL and applies filtering rules
 func (calendar Calendar) fetch(ctx context.Context) ([]byte, error) {
+	if calendar.cache != nil {
+		calendar.cache.mu.Lock()
+		defer calendar.cache.mu.Unlock()
+		if time.Now().Before(calendar.cache.expires) {
+			slog.Debug("calendar feed read from cache", "calendar", calendar.Name)
+			return calendar.cache.feed, nil
+		}
+	}
+	fetch := calendar.fetchFresh
+	if calendar.metrics != nil {
+		fetch = calendar.metrics.instrumentFetch(calendar.Name, fetch)
+	}
+	feed, err := fetch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if calendar.cache != nil {
+		calendar.cache.feed = feed
+		calendar.cache.expires = time.Now().Add(calendar.CacheTTL)
+	}
+	return feed, nil
+}
+
+func (calendar Calendar) fetchFresh(ctx context.Context) ([]byte, error) {
 
 	// get the iCal feed
 	slog.Debug("fetching upstream calendar", "calendar", calendar.Name, "url", redactURL(calendar.FeedURL))
