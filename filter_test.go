@@ -20,6 +20,18 @@ func TestFilterMatchesEvent(t *testing.T) {
 			want:  true,
 		},
 		{
+			name:  "uid matches",
+			event: testEvent("uid-123", func(event *ics.VEvent) { event.SetSummary("team calendar event") }),
+			match: EventMatchRulesConfig{UID: StringMatchRuleConfig{Prefix: "uid-"}},
+			want:  true,
+		},
+		{
+			name:  "uid mismatch rejects event",
+			event: testEvent("uid-123", func(event *ics.VEvent) { event.SetSummary("team calendar event") }),
+			match: EventMatchRulesConfig{UID: StringMatchRuleConfig{Suffix: "@example.com"}},
+			want:  false,
+		},
+		{
 			name:  "summary matches",
 			event: testEvent("Canceled: team calendar event"),
 			match: EventMatchRulesConfig{
