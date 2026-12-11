@@ -3,7 +3,7 @@ module github.com/yungwood/ical-filter-proxy
 go 1.26.0
 
 require (
-	github.com/arran4/golang-ical v0.3.8
+	github.com/arran4/golang-ical v0.4.0
 	github.com/prometheus/client_golang v1.25.0
 	gopkg.in/yaml.v3 v3.0.1
 )
